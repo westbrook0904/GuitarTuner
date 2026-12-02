@@ -1,0 +1,61 @@
+name: iOS build and IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sign_for_registered_devices:
+        description: Export an Apple-signed IPA for registered iPhones
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned:
+    name: Test DSP and build unsigned device IPA
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test DSP and compile iOS app
+        run: |
+          xcodebuild -version
+          sh Tests/run.sh
+          bash .github/scripts/build-ipa.sh unsigned
+      - name: Upload unsigned IPA for local signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: GuitarTuner-unsigned
+          path: build/artifacts/GuitarTuner-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  signed:
+    name: Export signed IPA for registered iPhones
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_for_registered_devices && github.ref == 'refs/heads/main'
+    needs: unsigned
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build, sign, verify and encrypt the IPA
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_ARTIFACT_PASSPHRASE: ${{ secrets.IOS_ARTIFACT_PASSPHRASE }}
+        run: bash .github/scripts/build-ipa.sh signed
+      - name: Upload encrypted signed IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: GuitarTuner-signed
+          path: build/artifacts/GuitarTuner.ipa.gpg
+          if-no-files-found: error
+          retention-days: 7
